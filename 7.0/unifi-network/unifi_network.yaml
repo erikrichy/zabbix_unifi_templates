@@ -747,7 +747,7 @@ zabbix_export:
       trigger_prototypes:
       - uuid: 55d28ddbdd5743bb8932000d92ecb3ae
         expression: last(/UniFi Network API by HTTP/unifi.device.online[{#DEVICE_ID}])=0
-        name: 'UniFi device is offline: {#DEVICE_NAME}'
+        name: 'UniFi device communication with controller lost: {#DEVICE_NAME}'
         priority: HIGH
       - uuid: 17c931ff88fd4e129b6f4af48a171df4
         expression: avg(/UniFi Network API by HTTP/unifi.device.cpu[{#DEVICE_ID}],10m)>{$UNIFI.CPU.HIGH}
