@@ -327,6 +327,50 @@ zabbix_export:
         expression: last(/UniFi Network API by HTTP/unifi.pending.total)>0
         name: UniFi has pending devices awaiting adoption
         priority: INFO
+    - uuid: 89e539becbf1481896bc78512431c917
+      name: WiFi clients total online
+      type: DEPENDENT
+      key: unifi.clients.wifi.online
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      description: WiFi clients total online. Counts currently connected clients from Clients raw (official), where client type is WIRELESS.
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - "var src = JSON.parse(value || '{}');\nvar data = (src.body && Array.isArray(src.body.data)) ? src.body.data : (Array.isArray(src.data) ? src.data : []);\nvar count = 0;\n\nfor (var i = 0; i < data.length; i++) {\n    var c = data[i] || {};\n    if (String(c.type || c.connectionType || '').toUpperCase() === 'WIRELESS') {\n        count++;\n    }\n}\n\nreturn count;"
+      master_item:
+        key: unifi.clients.raw
+      tags:
+      - tag: component
+        value: client
+      - tag: medium
+        value: wifi
+      - tag: state
+        value: online
+    - uuid: d7e092100cf04c6688ec03c25b33c5ed
+      name: Wired clients total online
+      type: DEPENDENT
+      key: unifi.clients.wired.online
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Wired clients total online. Counts currently connected clients from Clients raw (official), where client type is WIRED.
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - "var src = JSON.parse(value || '{}');\nvar data = (src.body && Array.isArray(src.body.data)) ? src.body.data : (Array.isArray(src.data) ? src.data : []);\nvar count = 0;\n\nfor (var i = 0; i < data.length; i++) {\n    var c = data[i] || {};\n    if (String(c.type || c.connectionType || '').toUpperCase() === 'WIRED') {\n        count++;\n    }\n}\n\nreturn count;"
+      master_item:
+        key: unifi.clients.raw
+      tags:
+      - tag: component
+        value: client
+      - tag: medium
+        value: wired
+      - tag: state
+        value: online
     - uuid: 7dc28191b1404f679a4c28b54e221282
       name: WiFi broadcasts total
       type: DEPENDENT
@@ -519,45 +563,6 @@ zabbix_export:
         value: summary
       - tag: category
         value: switch
-    - uuid: c1918825527147b18a749755b026e628
-      name: WiFi clients
-      type: DEPENDENT
-      key: unifi.clients.wifi.total
-      delay: '0'
-      history: 30d
-      trends: 365d
-      value_type: UNSIGNED
-      preprocessing:
-      - type: JAVASCRIPT
-        parameters:
-        - var src=JSON.parse(value||'{}'); var data=Array.isArray(src.data)?src.data:((src.body&&Array.isArray(src.body.data))?src.body.data:[]); return data.length;
-      master_item:
-        key: unifi.classic.clients.raw
-      tags:
-      - tag: component
-        value: client
-      - tag: medium
-        value: wifi
-      description: Total number of WiFi clients derived from classic/internal stat/sta. Does not affect per-SSID counting.
-    - uuid: f2733053690e4a49a1ffd9fb3d83285e
-      name: Wired clients
-      type: CALCULATED
-      key: unifi.clients.wired.total
-      delay: '{$UNIFI.POLL.CLIENTS}'
-      history: 30d
-      trends: 365d
-      value_type: FLOAT
-      params: last(//unifi.clients.total)-last(//unifi.clients.wifi.total)
-      tags:
-      - tag: component
-        value: client
-      - tag: medium
-        value: wired
-      description: Calculated as official all-clients total minus WiFi clients total.
-      preprocessing:
-      - type: JAVASCRIPT
-        parameters:
-        - 'return value < 0 ? 0 : Math.round(value);'
     discovery_rules:
     - uuid: e04315bce370401b87187f94489a2c72
       name: UniFi devices discovery
