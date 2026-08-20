@@ -335,13 +335,13 @@ zabbix_export:
       history: 30d
       trends: 365d
       value_type: UNSIGNED
-      description: WiFi clients total online. Counts currently connected clients from Clients raw (official), where client type is WIRELESS.
+      description: WiFi clients total online. Counts currently connected clients from _internal Classic clients raw (SSID hybrid), where is_wired is false. Uses the classic stat/sta endpoint because the official Integration API /clients endpoint hard-caps pagination at 200 results, undercounting once total online clients exceed 200.
       preprocessing:
       - type: JAVASCRIPT
         parameters:
-        - "var src = JSON.parse(value || '{}');\nvar data = (src.body && Array.isArray(src.body.data)) ? src.body.data : (Array.isArray(src.data) ? src.data : []);\nvar count = 0;\n\nfor (var i = 0; i < data.length; i++) {\n    var c = data[i] || {};\n    if (String(c.type || c.connectionType || '').toUpperCase() === 'WIRELESS') {\n        count++;\n    }\n}\n\nreturn count;"
+        - "var src = JSON.parse(value || '{}');\nvar data = (src.body && Array.isArray(src.body.data)) ? src.body.data : (Array.isArray(src.data) ? src.data : []);\nvar count = 0;\n\nfor (var i = 0; i < data.length; i++) {\n    var c = data[i] || {};\n    if (c.is_wired === false) {\n        count++;\n    }\n}\n\nreturn count;"
       master_item:
-        key: unifi.clients.raw
+        key: unifi.classic.clients.raw
       tags:
       - tag: component
         value: client
@@ -357,13 +357,13 @@ zabbix_export:
       history: 30d
       trends: 365d
       value_type: UNSIGNED
-      description: Wired clients total online. Counts currently connected clients from Clients raw (official), where client type is WIRED.
+      description: Wired clients total online. Counts currently connected clients from _internal Classic clients raw (SSID hybrid), where is_wired is true. Uses the classic stat/sta endpoint because the official Integration API /clients endpoint hard-caps pagination at 200 results, undercounting once total online clients exceed 200.
       preprocessing:
       - type: JAVASCRIPT
         parameters:
-        - "var src = JSON.parse(value || '{}');\nvar data = (src.body && Array.isArray(src.body.data)) ? src.body.data : (Array.isArray(src.data) ? src.data : []);\nvar count = 0;\n\nfor (var i = 0; i < data.length; i++) {\n    var c = data[i] || {};\n    if (String(c.type || c.connectionType || '').toUpperCase() === 'WIRED') {\n        count++;\n    }\n}\n\nreturn count;"
+        - "var src = JSON.parse(value || '{}');\nvar data = (src.body && Array.isArray(src.body.data)) ? src.body.data : (Array.isArray(src.data) ? src.data : []);\nvar count = 0;\n\nfor (var i = 0; i < data.length; i++) {\n    var c = data[i] || {};\n    if (c.is_wired === true) {\n        count++;\n    }\n}\n\nreturn count;"
       master_item:
-        key: unifi.clients.raw
+        key: unifi.classic.clients.raw
       tags:
       - tag: component
         value: client
