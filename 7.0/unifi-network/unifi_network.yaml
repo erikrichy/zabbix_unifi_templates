@@ -563,6 +563,44 @@ zabbix_export:
         value: summary
       - tag: category
         value: switch
+    - uuid: 5c1e7a94b3d84f0e9a6d2b81c7f40e13
+      name: Smart Power online
+      type: DEPENDENT
+      key: unifi.summary.smartpower.online
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - var a=JSON.parse(value||'[]'); function isSP(d){var m=String(d.model||'').toUpperCase(); return m.startsWith('UPS')||m.startsWith('USP')||m.indexOf('SMART POWER')>=0;} var c=0; for(var i=0;i<a.length;i++){var d=a[i]||{}; if(isSP(d)&&String(d.state||'').toUpperCase()==='ONLINE') c++;} return c;
+      master_item:
+        key: unifi.devices.data
+      tags:
+      - tag: component
+        value: summary
+      - tag: category
+        value: smartpower
+    - uuid: 8e32d6f0a1b74c59b4e7d903a6c25f78
+      name: Smart Power offline
+      type: DEPENDENT
+      key: unifi.summary.smartpower.offline
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - var a=JSON.parse(value||'[]'); function isSP(d){var m=String(d.model||'').toUpperCase(); return m.startsWith('UPS')||m.startsWith('USP')||m.indexOf('SMART POWER')>=0;} var c=0; for(var i=0;i<a.length;i++){var d=a[i]||{}; if(isSP(d)&&String(d.state||'').toUpperCase()!=='ONLINE') c++;} return c;
+      master_item:
+        key: unifi.devices.data
+      tags:
+      - tag: component
+        value: summary
+      - tag: category
+        value: smartpower
     discovery_rules:
     - uuid: e04315bce370401b87187f94489a2c72
       name: UniFi devices discovery

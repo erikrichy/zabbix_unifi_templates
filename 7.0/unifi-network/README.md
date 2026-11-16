@@ -18,7 +18,7 @@ This hybrid approach is necessary because the official Integration API, in its c
 - API availability (trigger on `nodata`, i.e. data has stopped arriving)
 - Number of pending (not-yet-adopted) devices
 
-### Devices (APs, switches) — auto-discovery
+### Devices (APs, switches, Smart Power) — auto-discovery
 For every device found on the network, the following items are created automatically:
 - Online/offline state
 - IP address, firmware version (inventory)
@@ -28,6 +28,7 @@ For every device found on the network, the following items are created automatic
 Plus network-wide summary items:
 - Number of APs online / offline
 - Number of switches online / offline
+- Number of Smart Power devices (e.g. UPS) online / offline — tagged `category: smartpower`
 
 ### Clients
 - Total client count (official API)
@@ -138,7 +139,7 @@ The Zabbix server/proxy needs HTTPS access to the controller's port (typically 4
 ## Known limitations
 
 - The classic API login (`unifi.classic.clients.raw`, `unifi.classic.devices.raw`) is implemented as a single HTTP Agent item that performs its own login and follow-up GET request inside the preprocessing steps (REGEX → JavaScript). A UniFi OS version change may alter the response shape or cookie name — if that happens, check the JavaScript preprocessing code.
-- AP/switch detection (`isAP`/`isSW` functions) is heuristic (based on `model` prefixes and `features`), not 100% reliable for all future device models — for new models, review and adjust the regex/prefixes in the JavaScript preprocessing.
+- AP/switch/Smart Power detection (`isAP`/`isSW`/`isSP` functions) is heuristic (based on `model` prefixes and `features`), not 100% reliable for all future device models — for new models, review and adjust the regex/prefixes in the JavaScript preprocessing. Smart Power devices (e.g. UPS 2U Pro) report empty `features` in the Integration API, so `isSP` matches on `model` only (`UPS*`, `USP*`, or containing `SMART POWER`).
 - Port-level trigger prototypes are intentionally disabled so that importing the template doesn't flood the environment with alarms on unused ports.
 - The cookie-based session from the classic API is re-acquired on every polling cycle (no session caching) — at very high polling frequency (below 1 min) this adds load on the controller; it's not recommended to go below `{$UNIFI.POLL.CLIENTS}` = 1m.
 - As noted above, this template does not cover WAN/ISP uplink health, gateway/firewall, routing, or VPN monitoring — only the Network application's device/client/WiFi/port layer.
