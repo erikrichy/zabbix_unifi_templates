@@ -1,0 +1,1040 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+  - uuid: afb3853934f04b949168038375fc1e26
+    name: Templates/Network devices
+  templates:
+  - uuid: a0df939a4a9c4961afac8d6bb4b1c542
+    template: UniFi Network API by Site Manager read-only
+    name: UniFi Network API by Site Manager read-only
+    description: 'Read-only variant for remote consoles via the UniFi Site Manager Cloud Connector. Official Integration API only. One Zabbix host per console: set {$UNIFI.API.BASE} and {$UNIFI.API.KEY}.'
+    groups:
+    - name: Templates/Network devices
+    macros:
+    - macro: '{$UNIFI.API.BASE}'
+      value: https://api.ui.com/v1/connector/consoles/CHANGEME
+    - macro: '{$UNIFI.API.KEY}'
+      type: SECRET_TEXT
+    - macro: '{$UNIFI.SITE.ID}'
+      value: 00000000-0000-0000-0000-000000000000
+    - macro: '{$UNIFI.API.TIMEOUT}'
+      value: 20s
+    - macro: '{$UNIFI.POLL.INFO}'
+      value: 5m
+    - macro: '{$UNIFI.POLL.SITES}'
+      value: 30m
+    - macro: '{$UNIFI.POLL.DEVICES}'
+      value: 2m
+    - macro: '{$UNIFI.POLL.CLIENTS}'
+      value: 2m
+    - macro: '{$UNIFI.POLL.WIFI}'
+      value: 10m
+    - macro: '{$UNIFI.POLL.DEVICE.STATS}'
+      value: 2m
+    - macro: '{$UNIFI.DATA.STALE}'
+      value: 10m
+    - macro: '{$UNIFI.CPU.HIGH}'
+      value: '90'
+    - macro: '{$UNIFI.MEM.HIGH}'
+      value: '90'
+    - macro: '{$UNIFI.POLL.PORTS}'
+      value: 5m
+    - macro: '{$UNIFI.SCRIPT.TIMEOUT}'
+      value: 90s
+    items:
+    - uuid: ceb12a6c11bb4c908ab2de6289198393
+      name: Application info raw
+      type: HTTP_AGENT
+      key: unifi.info.raw
+      delay: '{$UNIFI.POLL.INFO}'
+      history: 1d
+      trends: '0'
+      value_type: TEXT
+      url: '{$UNIFI.API.BASE}/proxy/network/integration/v1/info'
+      timeout: '{$UNIFI.API.TIMEOUT}'
+      headers:
+      - name: Accept
+        value: application/json
+      - name: X-API-KEY
+        value: '{$UNIFI.API.KEY}'
+      output_format: JSON
+      tags:
+      - tag: component
+        value: raw
+      triggers:
+      - uuid: cf13822915dc4374b170349be8d70f21
+        expression: nodata(/UniFi Network API by Site Manager read-only/unifi.info.raw,{$UNIFI.DATA.STALE})=1
+        name: UniFi API info has not been updated for {$UNIFI.DATA.STALE}
+        priority: HIGH
+    - uuid: 35ffb7b6e36d4b21a09b7af7e37416d3
+      name: Sites raw
+      type: HTTP_AGENT
+      key: unifi.sites.raw
+      delay: '{$UNIFI.POLL.SITES}'
+      history: 1d
+      trends: '0'
+      value_type: TEXT
+      url: '{$UNIFI.API.BASE}/proxy/network/integration/v1/sites?limit=200&offset=0'
+      timeout: '{$UNIFI.API.TIMEOUT}'
+      headers:
+      - name: Accept
+        value: application/json
+      - name: X-API-KEY
+        value: '{$UNIFI.API.KEY}'
+      output_format: JSON
+      tags:
+      - tag: component
+        value: raw
+    - uuid: eedd95dce7a84316a08765f8d120f797
+      name: Devices raw
+      type: HTTP_AGENT
+      key: unifi.devices.raw
+      delay: '{$UNIFI.POLL.DEVICES}'
+      history: 1d
+      trends: '0'
+      value_type: TEXT
+      url: '{$UNIFI.API.BASE}/proxy/network/integration/v1/sites/{$UNIFI.SITE.ID}/devices?limit=200&offset=0'
+      timeout: '{$UNIFI.API.TIMEOUT}'
+      headers:
+      - name: Accept
+        value: application/json
+      - name: X-API-KEY
+        value: '{$UNIFI.API.KEY}'
+      output_format: JSON
+      tags:
+      - tag: component
+        value: raw
+      triggers:
+      - uuid: 6087ddbb826545079552170d2685fd78
+        expression: nodata(/UniFi Network API by Site Manager read-only/unifi.devices.raw,{$UNIFI.DATA.STALE})=1
+        name: UniFi devices data has not been updated for {$UNIFI.DATA.STALE}
+        priority: HIGH
+    - uuid: 0f17b1f36b2a4668b9c5ab0c4c18ba5c
+      name: Clients summary raw
+      key: unifi.clients.raw
+      tags:
+      - tag: component
+        value: raw
+      type: SCRIPT
+      delay: '{$UNIFI.POLL.CLIENTS}'
+      history: 1d
+      trends: '0'
+      value_type: TEXT
+      params: |
+        var p = JSON.parse(value);
+        var req = new HttpRequest();
+        req.addHeader('Accept: application/json');
+        req.addHeader('X-API-KEY: ' + p.key);
+        var site = p.base + '/proxy/network/integration/v1/sites/' + p.site;
+        function get(path) {
+            var body = req.get(site + path);
+            if (req.getStatus() !== 200) {
+                throw 'HTTP ' + req.getStatus() + ' for ' + path + ': ' + body;
+            }
+            return JSON.parse(body);
+        }
+        function all(path) {
+            var out = [], offset = 0, page;
+            do {
+                page = get(path + '?limit=200&offset=' + offset);
+                out = out.concat(page.data);
+                offset += page.data.length;
+            } while (page.data.length > 0 && offset < page.totalCount);
+            return out;
+        }
+        var list = all('/clients');
+        var res = {totalCount: list.length, wifi: 0, wired: 0};
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].type === 'WIRELESS') res.wifi++;
+            if (list[i].type === 'WIRED') res.wired++;
+        }
+        return JSON.stringify(res);
+      parameters:
+      - name: base
+        value: '{$UNIFI.API.BASE}'
+      - name: key
+        value: '{$UNIFI.API.KEY}'
+      - name: site
+        value: '{$UNIFI.SITE.ID}'
+      timeout: '{$UNIFI.SCRIPT.TIMEOUT}'
+      triggers:
+      - uuid: 7ffa76434f664c26b56895f786861064
+        expression: nodata(/UniFi Network API by Site Manager read-only/unifi.clients.raw,{$UNIFI.DATA.STALE})=1
+        name: UniFi clients data has not been updated for {$UNIFI.DATA.STALE}
+        priority: HIGH
+    - uuid: 7241e0c630774bc09a87a087f418260d
+      name: WiFi broadcasts raw
+      type: HTTP_AGENT
+      key: unifi.wifi.raw
+      delay: '{$UNIFI.POLL.WIFI}'
+      history: 1d
+      trends: '0'
+      value_type: TEXT
+      url: '{$UNIFI.API.BASE}/proxy/network/integration/v1/sites/{$UNIFI.SITE.ID}/wifi/broadcasts?limit=200&offset=0'
+      timeout: '{$UNIFI.API.TIMEOUT}'
+      headers:
+      - name: Accept
+        value: application/json
+      - name: X-API-KEY
+        value: '{$UNIFI.API.KEY}'
+      output_format: JSON
+      tags:
+      - tag: component
+        value: raw
+    - uuid: 14c326735fa0433ebcdb5802aae0ff5c
+      name: Pending devices raw
+      type: HTTP_AGENT
+      key: unifi.pending.raw
+      delay: '{$UNIFI.POLL.DEVICES}'
+      history: 1d
+      trends: '0'
+      value_type: TEXT
+      url: '{$UNIFI.API.BASE}/proxy/network/integration/v1/pending-devices?limit=200&offset=0'
+      timeout: '{$UNIFI.API.TIMEOUT}'
+      headers:
+      - name: Accept
+        value: application/json
+      - name: X-API-KEY
+        value: '{$UNIFI.API.KEY}'
+      output_format: JSON
+      tags:
+      - tag: component
+        value: raw
+    - uuid: 193c6e0646e44bd9ac2a2ce532281c95
+      name: Application version
+      type: DEPENDENT
+      key: unifi.application.version
+      delay: '0'
+      history: 30d
+      trends: '0'
+      value_type: CHAR
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.body.applicationVersion
+      master_item:
+        key: unifi.info.raw
+      tags:
+      - tag: component
+        value: application
+    - uuid: 16b20a75bcd944fb903e3f621354969d
+      name: _internal Sites data array
+      type: DEPENDENT
+      key: unifi.sites.data
+      delay: '0'
+      history: '0'
+      trends: '0'
+      value_type: TEXT
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.body.data
+        error_handler: CUSTOM_VALUE
+        error_handler_params: '[]'
+      master_item:
+        key: unifi.sites.raw
+      tags:
+      - tag: component
+        value: internal
+    - uuid: bed11e28e51c40998058a0d9f3927c01
+      name: Devices total
+      type: DEPENDENT
+      key: unifi.devices.total
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.body.totalCount
+        error_handler: CUSTOM_VALUE
+        error_handler_params: '0'
+      master_item:
+        key: unifi.devices.raw
+      tags:
+      - tag: component
+        value: device
+    - uuid: 16eb6f38a96a4fd4bd14fb93237311fa
+      name: Clients total
+      type: DEPENDENT
+      key: unifi.clients.total
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.totalCount
+        error_handler: CUSTOM_VALUE
+        error_handler_params: '0'
+      master_item:
+        key: unifi.clients.raw
+      tags:
+      - tag: component
+        value: client
+      triggers:
+      - uuid: 043e7eaafb42419bab4a804575c043a6
+        expression: last(/UniFi Network API by Site Manager read-only/unifi.pending.total)>0
+        name: UniFi has pending devices awaiting adoption
+        priority: INFO
+    - uuid: 2725d288959b4eea898f3dcd719b87bf
+      name: WiFi clients total online
+      type: DEPENDENT
+      key: unifi.clients.wifi.online
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Counted from the official /clients endpoint with pagination.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.wifi
+      master_item:
+        key: unifi.clients.raw
+      tags:
+      - tag: component
+        value: client
+      - tag: medium
+        value: wifi
+      - tag: state
+        value: online
+    - uuid: 768382f5763e4350ab0d6fe78c7a7d83
+      name: Wired clients total online
+      type: DEPENDENT
+      key: unifi.clients.wired.online
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Counted from the official /clients endpoint with pagination.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.wired
+      master_item:
+        key: unifi.clients.raw
+      tags:
+      - tag: component
+        value: client
+      - tag: medium
+        value: wired
+      - tag: state
+        value: online
+    - uuid: 9e837013062d411795cdbc521ce34fef
+      name: WiFi broadcasts total
+      type: DEPENDENT
+      key: unifi.wifi.total
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.body.totalCount
+        error_handler: CUSTOM_VALUE
+        error_handler_params: '0'
+      master_item:
+        key: unifi.wifi.raw
+      tags:
+      - tag: component
+        value: wifi
+    - uuid: 89cc79aa155845a7b152592a02923f42
+      name: Pending devices total
+      type: DEPENDENT
+      key: unifi.pending.total
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.body.totalCount
+        error_handler: CUSTOM_VALUE
+        error_handler_params: '0'
+      master_item:
+        key: unifi.pending.raw
+      tags:
+      - tag: component
+        value: device
+    - uuid: 71003a1ce4e84fc1ae3afcccf435af4a
+      name: _internal Devices data array
+      type: DEPENDENT
+      key: unifi.devices.data
+      delay: '0'
+      history: '0'
+      trends: '0'
+      value_type: TEXT
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.body.data
+        error_handler: CUSTOM_VALUE
+        error_handler_params: '[]'
+      master_item:
+        key: unifi.devices.raw
+      tags:
+      - tag: component
+        value: internal
+    - uuid: 36ce690e67cb4d46b0da4b881c1efd8f
+      name: _internal WiFi data array
+      type: DEPENDENT
+      key: unifi.wifi.data
+      delay: '0'
+      history: '0'
+      trends: '0'
+      value_type: TEXT
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.body.data
+        error_handler: CUSTOM_VALUE
+        error_handler_params: '[]'
+      master_item:
+        key: unifi.wifi.raw
+      tags:
+      - tag: component
+        value: internal
+    - uuid: 86d8f5f4e548486b89b30057e16aa379
+      name: _internal Flattened ports data
+      key: unifi.ports.data
+      tags:
+      - tag: component
+        value: internal
+      - tag: component
+        value: port
+      type: SCRIPT
+      delay: '{$UNIFI.POLL.PORTS}'
+      history: 1h
+      trends: '0'
+      value_type: TEXT
+      params: |
+        var p = JSON.parse(value);
+        var req = new HttpRequest();
+        req.addHeader('Accept: application/json');
+        req.addHeader('X-API-KEY: ' + p.key);
+        var site = p.base + '/proxy/network/integration/v1/sites/' + p.site;
+        function get(path) {
+            var body = req.get(site + path);
+            if (req.getStatus() !== 200) {
+                throw 'HTTP ' + req.getStatus() + ' for ' + path + ': ' + body;
+            }
+            return JSON.parse(body);
+        }
+        function all(path) {
+            var out = [], offset = 0, page;
+            do {
+                page = get(path + '?limit=200&offset=' + offset);
+                out = out.concat(page.data);
+                offset += page.data.length;
+            } while (page.data.length > 0 && offset < page.totalCount);
+            return out;
+        }
+        var devs = all('/devices');
+        var out = [];
+        for (var i = 0; i < devs.length; i++) {
+            var f = devs[i].features || [];
+            if (f.indexOf('switching') < 0 || f.indexOf('accessPoint') >= 0) continue;
+            var d = get('/devices/' + devs[i].id);
+            var ports = (d.interfaces && d.interfaces.ports) || [];
+            for (var j = 0; j < ports.length; j++) {
+                var x = ports[j];
+                out.push({
+                    deviceId: devs[i].id,
+                    deviceName: devs[i].name,
+                    portIdx: String(x.idx),
+                    portName: 'Port ' + x.idx,
+                    linkUp: x.state === 'UP' ? 1 : 0,
+                    speedBps: x.state === 'UP' ? (x.speedMbps || 0) * 1000000 : 0,
+                    poeUp: x.poe && x.poe.state === 'UP' ? 1 : 0
+                });
+            }
+        }
+        return JSON.stringify(out);
+      parameters:
+      - name: base
+        value: '{$UNIFI.API.BASE}'
+      - name: key
+        value: '{$UNIFI.API.KEY}'
+      - name: site
+        value: '{$UNIFI.SITE.ID}'
+      timeout: '{$UNIFI.SCRIPT.TIMEOUT}'
+      triggers:
+      - uuid: 973bcbda3e774d4a80ca2234dcd20bf4
+        expression: nodata(/UniFi Network API by Site Manager read-only/unifi.ports.data,15m)=1
+        name: UniFi port data has not been updated for 15m
+        priority: HIGH
+    - uuid: 42aac83ef5514ff9ab901a46f77db1ec
+      name: AP online
+      type: DEPENDENT
+      key: unifi.summary.ap.online
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - var a=JSON.parse(value||'[]'); function hf(d,f){var x=d.features; if(Array.isArray(x)){for(var i=0;i<x.length;i++) if(String(x[i]).toLowerCase()===f.toLowerCase()) return true;} else if(x&&typeof x==='object'){if(x[f]!==null&&x[f]!==undefined) return true;} return false;} function isAP(d){var m=String(d.model||'').toUpperCase(); return hf(d,'accessPoint')||m.startsWith('UAP')||m.startsWith('U6')||m.startsWith('U7')||m.indexOf('AP')>=0;} var c=0; for(var i=0;i<a.length;i++){var d=a[i]||{}; if(isAP(d)&&String(d.state||'').toUpperCase()==='ONLINE') c++;} return c;
+      master_item:
+        key: unifi.devices.data
+      tags:
+      - tag: component
+        value: summary
+      - tag: category
+        value: ap
+    - uuid: df7a191925054674834fc117ffdc2fc1
+      name: AP offline
+      type: DEPENDENT
+      key: unifi.summary.ap.offline
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - var a=JSON.parse(value||'[]'); function hf(d,f){var x=d.features; if(Array.isArray(x)){for(var i=0;i<x.length;i++) if(String(x[i]).toLowerCase()===f.toLowerCase()) return true;} else if(x&&typeof x==='object'){if(x[f]!==null&&x[f]!==undefined) return true;} return false;} function isAP(d){var m=String(d.model||'').toUpperCase(); return hf(d,'accessPoint')||m.startsWith('UAP')||m.startsWith('U6')||m.startsWith('U7')||m.indexOf('AP')>=0;} var c=0; for(var i=0;i<a.length;i++){var d=a[i]||{}; if(isAP(d)&&String(d.state||'').toUpperCase()!=='ONLINE') c++;} return c;
+      master_item:
+        key: unifi.devices.data
+      tags:
+      - tag: component
+        value: summary
+      - tag: category
+        value: ap
+    - uuid: 4ba4fc42d4e944908d83043f3706003f
+      name: Switch online
+      type: DEPENDENT
+      key: unifi.summary.switch.online
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - var a=JSON.parse(value||'[]'); function hf(d,f){var x=d.features; if(Array.isArray(x)){for(var i=0;i<x.length;i++) if(String(x[i]).toLowerCase()===f.toLowerCase()) return true;} else if(x&&typeof x==='object'){if(x[f]!==null&&x[f]!==undefined) return true;} return false;} function isSW(d){var m=String(d.model||'').toUpperCase(); return hf(d,'switching')||m.startsWith('USW')||m.startsWith('US-')||m.indexOf('SW')>=0;} var c=0; for(var i=0;i<a.length;i++){var d=a[i]||{}; if(isSW(d)&&String(d.state||'').toUpperCase()==='ONLINE') c++;} return c;
+      master_item:
+        key: unifi.devices.data
+      tags:
+      - tag: component
+        value: summary
+      - tag: category
+        value: switch
+    - uuid: 5768fe87bc94431a9d0dd79a0860b439
+      name: Switch offline
+      type: DEPENDENT
+      key: unifi.summary.switch.offline
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - var a=JSON.parse(value||'[]'); function hf(d,f){var x=d.features; if(Array.isArray(x)){for(var i=0;i<x.length;i++) if(String(x[i]).toLowerCase()===f.toLowerCase()) return true;} else if(x&&typeof x==='object'){if(x[f]!==null&&x[f]!==undefined) return true;} return false;} function isSW(d){var m=String(d.model||'').toUpperCase(); return hf(d,'switching')||m.startsWith('USW')||m.startsWith('US-')||m.indexOf('SW')>=0;} var c=0; for(var i=0;i<a.length;i++){var d=a[i]||{}; if(isSW(d)&&String(d.state||'').toUpperCase()!=='ONLINE') c++;} return c;
+      master_item:
+        key: unifi.devices.data
+      tags:
+      - tag: component
+        value: summary
+      - tag: category
+        value: switch
+    - uuid: 5a92ee6b9c844eeab56f5e153ea9fe47
+      name: Smart Power online
+      type: DEPENDENT
+      key: unifi.summary.smartpower.online
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - var a=JSON.parse(value||'[]'); function isSP(d){var m=String(d.model||'').toUpperCase(); return m.startsWith('UPS')||m.startsWith('USP')||m.indexOf('SMART POWER')>=0;} var c=0; for(var i=0;i<a.length;i++){var d=a[i]||{}; if(isSP(d)&&String(d.state||'').toUpperCase()==='ONLINE') c++;} return c;
+      master_item:
+        key: unifi.devices.data
+      tags:
+      - tag: component
+        value: summary
+      - tag: category
+        value: smartpower
+    - uuid: 0b8068f59d9345f4b5ca276921b16e7c
+      name: Smart Power offline
+      type: DEPENDENT
+      key: unifi.summary.smartpower.offline
+      delay: '0'
+      history: 30d
+      trends: 365d
+      value_type: UNSIGNED
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - var a=JSON.parse(value||'[]'); function isSP(d){var m=String(d.model||'').toUpperCase(); return m.startsWith('UPS')||m.startsWith('USP')||m.indexOf('SMART POWER')>=0;} var c=0; for(var i=0;i<a.length;i++){var d=a[i]||{}; if(isSP(d)&&String(d.state||'').toUpperCase()!=='ONLINE') c++;} return c;
+      master_item:
+        key: unifi.devices.data
+      tags:
+      - tag: component
+        value: summary
+      - tag: category
+        value: smartpower
+    discovery_rules:
+    - uuid: 41e3cb58203e4d12a8c2ce615c9708b2
+      name: UniFi devices discovery
+      type: DEPENDENT
+      key: unifi.device.discovery
+      delay: '0'
+      lifetime: 30d
+      master_item:
+        key: unifi.devices.data
+      lld_macro_paths:
+      - lld_macro: '{#DEVICE_ID}'
+        path: $.id
+      - lld_macro: '{#DEVICE_NAME}'
+        path: $.name
+      - lld_macro: '{#DEVICE_MODEL}'
+        path: $.model
+      item_prototypes:
+      - uuid: f6fa0d7518b746e3a86f3916c6de8c62
+        name: _internal Device object [{#DEVICE_NAME}]
+        type: DEPENDENT
+        key: unifi.device.obj[{#DEVICE_ID}]
+        delay: '0'
+        history: '0'
+        trends: '0'
+        value_type: TEXT
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var a=JSON.parse(value||'[]'); var id='{#DEVICE_ID}'; for (var i=0;i<a.length;i++){var d=a[i]||{}; if(String(d.id||d.deviceId||'')===id) return JSON.stringify(d);} return JSON.stringify({});
+        master_item:
+          key: unifi.devices.data
+        tags:
+        - tag: component
+          value: internal
+        - tag: device
+          value: '{#DEVICE_NAME}'
+      - uuid: 013751dfbd66468588e423137449f21c
+        name: Device online [{#DEVICE_NAME}]
+        type: DEPENDENT
+        key: unifi.device.online[{#DEVICE_ID}]
+        delay: '0'
+        history: 30d
+        trends: 365d
+        value_type: UNSIGNED
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - 'var d=JSON.parse(value||''{}''); return String(d.state||'''').toUpperCase()===''ONLINE'' ? 1 : 0;'
+        master_item:
+          key: unifi.device.obj[{#DEVICE_ID}]
+        tags:
+        - tag: component
+          value: health
+        - tag: device
+          value: '{#DEVICE_NAME}'
+        valuemap:
+          name: Boolean state 0/1
+      - uuid: 95068f48184941199a4a6461a2879c87
+        name: Device IP [{#DEVICE_NAME}]
+        type: DEPENDENT
+        key: unifi.device.ip[{#DEVICE_ID}]
+        delay: '0'
+        history: 30d
+        trends: '0'
+        value_type: CHAR
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.ipAddress
+          error_handler: CUSTOM_VALUE
+          error_handler_params: ''
+        master_item:
+          key: unifi.device.obj[{#DEVICE_ID}]
+        tags:
+        - tag: component
+          value: inventory
+        - tag: device
+          value: '{#DEVICE_NAME}'
+      - uuid: 59bdfe25f8bf4c669406b95a6ddcc22b
+        name: Device firmware [{#DEVICE_NAME}]
+        type: DEPENDENT
+        key: unifi.device.firmware[{#DEVICE_ID}]
+        delay: '0'
+        history: 30d
+        trends: '0'
+        value_type: CHAR
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.firmwareVersion
+          error_handler: CUSTOM_VALUE
+          error_handler_params: ''
+        master_item:
+          key: unifi.device.obj[{#DEVICE_ID}]
+        tags:
+        - tag: component
+          value: inventory
+        - tag: device
+          value: '{#DEVICE_NAME}'
+      - uuid: 2e51827a2da24c94b040f9c20ef92778
+        name: Device latest statistics raw [{#DEVICE_NAME}]
+        type: HTTP_AGENT
+        key: unifi.device.stats.raw[{#DEVICE_ID}]
+        delay: '{$UNIFI.POLL.DEVICE.STATS}'
+        history: 1d
+        trends: '0'
+        value_type: TEXT
+        url: '{$UNIFI.API.BASE}/proxy/network/integration/v1/sites/{$UNIFI.SITE.ID}/devices/{#DEVICE_ID}/statistics/latest'
+        timeout: '{$UNIFI.API.TIMEOUT}'
+        headers:
+        - name: Accept
+          value: application/json
+        - name: X-API-KEY
+          value: '{$UNIFI.API.KEY}'
+        output_format: JSON
+        tags:
+        - tag: component
+          value: raw
+        - tag: device
+          value: '{#DEVICE_NAME}'
+      - uuid: 64a8749ae0de4fcb8feb214dc22a5706
+        name: Device CPU utilization [{#DEVICE_NAME}]
+        type: DEPENDENT
+        key: unifi.device.cpu[{#DEVICE_ID}]
+        delay: '0'
+        history: 30d
+        trends: 365d
+        value_type: FLOAT
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.body.cpuUtilizationPct
+          error_handler: CUSTOM_VALUE
+          error_handler_params: '0'
+        master_item:
+          key: unifi.device.stats.raw[{#DEVICE_ID}]
+        tags:
+        - tag: component
+          value: cpu
+        - tag: device
+          value: '{#DEVICE_NAME}'
+        units: '%'
+      - uuid: 16161e84ac434d05bf5e368abd97aa0d
+        name: Device memory utilization [{#DEVICE_NAME}]
+        type: DEPENDENT
+        key: unifi.device.memory[{#DEVICE_ID}]
+        delay: '0'
+        history: 30d
+        trends: 365d
+        value_type: FLOAT
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.body.memoryUtilizationPct
+          error_handler: CUSTOM_VALUE
+          error_handler_params: '0'
+        master_item:
+          key: unifi.device.stats.raw[{#DEVICE_ID}]
+        tags:
+        - tag: component
+          value: memory
+        - tag: device
+          value: '{#DEVICE_NAME}'
+        units: '%'
+      - uuid: 384706770eac475cbe791b095f0735ce
+        name: Device uptime [{#DEVICE_NAME}]
+        type: DEPENDENT
+        key: unifi.device.uptime[{#DEVICE_ID}]
+        delay: '0'
+        history: 30d
+        trends: 365d
+        value_type: UNSIGNED
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.body.uptimeSec
+          error_handler: CUSTOM_VALUE
+          error_handler_params: '0'
+        master_item:
+          key: unifi.device.stats.raw[{#DEVICE_ID}]
+        tags:
+        - tag: component
+          value: device
+        - tag: device
+          value: '{#DEVICE_NAME}'
+        units: uptime
+      - uuid: 12398ff1e2f54357bbecee9c8e0faa1c
+        name: Device uplink RX [{#DEVICE_NAME}]
+        type: DEPENDENT
+        key: unifi.device.uplink.rx[{#DEVICE_ID}]
+        delay: '0'
+        history: 30d
+        trends: 365d
+        value_type: FLOAT
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.body.uplink.rxRateBps
+          error_handler: CUSTOM_VALUE
+          error_handler_params: '0'
+        master_item:
+          key: unifi.device.stats.raw[{#DEVICE_ID}]
+        tags:
+        - tag: component
+          value: network
+        - tag: device
+          value: '{#DEVICE_NAME}'
+        units: bps
+      - uuid: 32c242e0ef514f1aa4a32f27364282b9
+        name: Device uplink TX [{#DEVICE_NAME}]
+        type: DEPENDENT
+        key: unifi.device.uplink.tx[{#DEVICE_ID}]
+        delay: '0'
+        history: 30d
+        trends: 365d
+        value_type: FLOAT
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.body.uplink.txRateBps
+          error_handler: CUSTOM_VALUE
+          error_handler_params: '0'
+        master_item:
+          key: unifi.device.stats.raw[{#DEVICE_ID}]
+        tags:
+        - tag: component
+          value: network
+        - tag: device
+          value: '{#DEVICE_NAME}'
+        units: bps
+      trigger_prototypes:
+      - uuid: 280657902e4843ff9529efaa292acce3
+        expression: last(/UniFi Network API by Site Manager read-only/unifi.device.online[{#DEVICE_ID}])=0
+        name: 'UniFi device communication with controller lost: {#DEVICE_NAME}'
+        priority: HIGH
+      - uuid: 22829f8ee6154109bc62c16ee19ef315
+        expression: avg(/UniFi Network API by Site Manager read-only/unifi.device.cpu[{#DEVICE_ID}],10m)>{$UNIFI.CPU.HIGH}
+        name: 'High CPU on UniFi device: {#DEVICE_NAME}'
+        priority: WARNING
+      - uuid: e1f53e9f3533401a85cb7de461eab2d1
+        expression: avg(/UniFi Network API by Site Manager read-only/unifi.device.memory[{#DEVICE_ID}],10m)>{$UNIFI.MEM.HIGH}
+        name: 'High memory on UniFi device: {#DEVICE_NAME}'
+        priority: WARNING
+    - uuid: ec7ad157acb8440c99fe11279d38d52a
+      name: UniFi WiFi broadcasts discovery
+      type: DEPENDENT
+      key: unifi.ssid.discovery
+      delay: '0'
+      lifetime: 30d
+      master_item:
+        key: unifi.wifi.data
+      lld_macro_paths:
+      - lld_macro: '{#WIFI_ID}'
+        path: $.id
+      - lld_macro: '{#SSID_NAME}'
+        path: $.name
+      item_prototypes:
+      - uuid: ddcd526c03ee4a8a9bbf75cf6eb9b103
+        name: _internal SSID object [{#SSID_NAME}]
+        type: DEPENDENT
+        key: unifi.ssid.obj[{#WIFI_ID}]
+        delay: '0'
+        history: '0'
+        trends: '0'
+        value_type: TEXT
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var a=JSON.parse(value||'[]'); var id='{#WIFI_ID}'; for (var i=0;i<a.length;i++){var d=a[i]||{}; if(String(d.id||'')===id) return JSON.stringify(d);} return JSON.stringify({});
+        master_item:
+          key: unifi.wifi.data
+        tags:
+        - tag: component
+          value: internal
+        - tag: ssid
+          value: '{#SSID_NAME}'
+      - uuid: d2197636a5e041f7a41ef529473bb5c8
+        name: SSID enabled [{#SSID_NAME}]
+        type: DEPENDENT
+        key: unifi.ssid.enabled[{#WIFI_ID}]
+        delay: '0'
+        history: 30d
+        trends: 365d
+        value_type: UNSIGNED
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - 'var d=JSON.parse(value||''{}''); return d.enabled===true ? 1 : 0;'
+        master_item:
+          key: unifi.ssid.obj[{#WIFI_ID}]
+        tags:
+        - tag: component
+          value: wifi
+        - tag: ssid
+          value: '{#SSID_NAME}'
+        valuemap:
+          name: Boolean state 0/1
+      - uuid: c753ea596bb14d87907f0eb8d35d38c0
+        name: SSID bands [{#SSID_NAME}]
+        type: DEPENDENT
+        key: unifi.ssid.bands[{#WIFI_ID}]
+        delay: '0'
+        history: 30d
+        trends: '0'
+        value_type: CHAR
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var d=JSON.parse(value||'{}'); var a=d.broadcastingFrequenciesGHz||[]; return Array.isArray(a)?a.join(','):String(a||'');
+        master_item:
+          key: unifi.ssid.obj[{#WIFI_ID}]
+        tags:
+        - tag: component
+          value: wifi
+        - tag: ssid
+          value: '{#SSID_NAME}'
+      trigger_prototypes:
+      - uuid: a8b3651699434cdcb9bf2bc147ad66db
+        expression: last(/UniFi Network API by Site Manager read-only/unifi.ssid.enabled[{#WIFI_ID}])=0
+        name: 'WiFi broadcast is disabled: {#SSID_NAME}'
+        priority: WARNING
+        manual_close: 'YES'
+    - uuid: 7ecf27085432445a923a532fbbe843ab
+      name: UniFi ports discovery
+      type: DEPENDENT
+      key: unifi.port.discovery
+      delay: '0'
+      lifetime: 30d
+      master_item:
+        key: unifi.ports.data
+      lld_macro_paths:
+      - lld_macro: '{#DEVICE_ID}'
+        path: $.deviceId
+      - lld_macro: '{#DEVICE_NAME}'
+        path: $.deviceName
+      - lld_macro: '{#PORT_IDX}'
+        path: $.portIdx
+      - lld_macro: '{#PORT_NAME}'
+        path: $.portName
+      item_prototypes:
+      - uuid: d64a5b36e5424cde8bb96c140c1e25d2
+        name: _internal Port object [{#DEVICE_NAME}:{#PORT_NAME}]
+        type: DEPENDENT
+        key: unifi.port.obj[{#DEVICE_ID},{#PORT_IDX}]
+        delay: '0'
+        history: '0'
+        trends: '0'
+        value_type: TEXT
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var a=JSON.parse(value||'[]'); var did='{#DEVICE_ID}'; var idx='{#PORT_IDX}'; for (var i=0;i<a.length;i++){var p=a[i]||{}; if(String(p.deviceId||'')===did && String(p.portIdx||'')===idx) return JSON.stringify(p);} return JSON.stringify({});
+        master_item:
+          key: unifi.ports.data
+        tags:
+        - tag: component
+          value: internal
+        - tag: device
+          value: '{#DEVICE_NAME}'
+        - tag: port
+          value: '{#PORT_NAME}'
+      - uuid: 448ba28f74854fa38920650e2d66011b
+        name: Port link state [{#DEVICE_NAME}:{#PORT_NAME}]
+        type: DEPENDENT
+        key: unifi.port.link.up[{#DEVICE_ID},{#PORT_IDX}]
+        delay: '0'
+        history: 30d
+        trends: 365d
+        value_type: UNSIGNED
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.linkUp
+          error_handler: CUSTOM_VALUE
+          error_handler_params: '0'
+        master_item:
+          key: unifi.port.obj[{#DEVICE_ID},{#PORT_IDX}]
+        tags:
+        - tag: component
+          value: port
+        - tag: device
+          value: '{#DEVICE_NAME}'
+        - tag: port
+          value: '{#PORT_NAME}'
+        valuemap:
+          name: Boolean state 0/1
+      - uuid: 3806f0f9a705432d8424aa27b53c65b9
+        name: Port speed [{#DEVICE_NAME}:{#PORT_NAME}]
+        type: DEPENDENT
+        key: unifi.port.speed.bps[{#DEVICE_ID},{#PORT_IDX}]
+        delay: '0'
+        history: 30d
+        trends: 365d
+        value_type: UNSIGNED
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.speedBps
+          error_handler: CUSTOM_VALUE
+          error_handler_params: '0'
+        master_item:
+          key: unifi.port.obj[{#DEVICE_ID},{#PORT_IDX}]
+        tags:
+        - tag: component
+          value: port
+        - tag: device
+          value: '{#DEVICE_NAME}'
+        - tag: port
+          value: '{#PORT_NAME}'
+        units: bps
+      - uuid: e97d590cd8db4be7bca8b29c494e8cec
+        name: Port PoE state [{#DEVICE_NAME}:{#PORT_NAME}]
+        type: DEPENDENT
+        key: unifi.port.poe.up[{#DEVICE_ID},{#PORT_IDX}]
+        delay: '0'
+        history: 30d
+        trends: 365d
+        value_type: UNSIGNED
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.poeUp
+          error_handler: CUSTOM_VALUE
+          error_handler_params: '0'
+        master_item:
+          key: unifi.port.obj[{#DEVICE_ID},{#PORT_IDX}]
+        tags:
+        - tag: component
+          value: port
+        - tag: device
+          value: '{#DEVICE_NAME}'
+        - tag: port
+          value: '{#PORT_NAME}'
+        valuemap:
+          name: Boolean state 0/1
+      trigger_prototypes:
+      - uuid: 9f95ddfbf4ad47ab82f3210cc9b57141
+        expression: last(/UniFi Network API by Site Manager read-only/unifi.port.link.up[{#DEVICE_ID},{#PORT_IDX}])=0
+        name: Port down [{#DEVICE_NAME}:{#PORT_NAME}]
+        priority: HIGH
+        status: DISABLED
+        description: Default disabled trigger prototype. Enable manually only for ports that should be monitored.
+      - uuid: 569561667ee343f8968b68a2be8b53c5
+        expression: change(/UniFi Network API by Site Manager read-only/unifi.port.speed.bps[{#DEVICE_ID},{#PORT_IDX}])<>0 and last(/UniFi Network API by Site Manager read-only/unifi.port.link.up[{#DEVICE_ID},{#PORT_IDX}])=1 and min(/UniFi Network API by Site Manager read-only/unifi.port.link.up[{#DEVICE_ID},{#PORT_IDX}],3m)=1
+        name: Port speed changed [{#DEVICE_NAME}:{#PORT_NAME}]
+        priority: WARNING
+        status: DISABLED
+        description: Default disabled trigger prototype. Fires only when negotiated speed changes while the port stays UP for at least 3 minutes. Enable manually only for ports that should be monitored.
+    valuemaps:
+    - uuid: 2fa2fdae438242cb82cf81fec5f851b0
+      name: Boolean state 0/1
+      mappings:
+      - value: '0'
+        newvalue: Down/False
+      - value: '1'
+        newvalue: Up/True
