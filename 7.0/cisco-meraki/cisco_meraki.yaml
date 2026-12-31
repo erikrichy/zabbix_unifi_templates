@@ -562,6 +562,147 @@ zabbix_export:
       - type: JSONPATH
         parameters:
         - $.uplinksLL
+    - uuid: e63249a7e2de4b93b820d312f292c07f
+      name: Appliance performance discovery
+      type: DEPENDENT
+      key: meraki.device.perf.discovery
+      delay: '0'
+      description: Creates the utilization item only on security appliances.
+      item_prototypes:
+      - uuid: cd04b70b74194eb3aaa51af05d7ebb5d
+        name: Device utilization
+        type: SCRIPT
+        key: 'meraki.device.perf.score[{#SERIAL}]'
+        delay: '{$MERAKI.PERF.INTERVAL}'
+        value_type: FLOAT
+        units: '%'
+        params: |
+          const CTlsConfig = function (raw_value) {
+              raw_value = String(raw_value).trim().toLowerCase();
+
+              if (['none', 'peer', 'full'].indexOf(raw_value) === -1) {
+                  raw_value = 'full';
+              }
+
+              this.options = {
+                  SSLVerifyPeer: (raw_value === 'peer' || raw_value === 'full'),
+                  SSLVerifyHost: (raw_value === 'full')
+              };
+
+              this.enabled = (raw_value !== 'none');
+
+              this.checkURL = function (url) {
+                  if (this.enabled && !/^https:\/\//i.test(url)) {
+                      throw 'TLS certificate verification is enabled by {$' + 'HTTP.TLS.VERIFY}, but the URL uses plain HTTP: ' + url +
+                      '. Use an "https://" URL, or set {$' + 'HTTP.TLS.VERIFY} to `none` to disable verification.';
+                  }
+
+                  return url;
+              };
+          }
+
+
+          var params = JSON.parse(value);
+
+          var tls = new CTlsConfig(params.tls_verify);
+
+          var request = new HttpRequest(tls.options);
+
+          request.addHeader('X-Cisco-Meraki-API-Key:' + params.token);
+          request.addHeader('User-Agent: ZabbixServer/1.2 Zabbix');
+
+
+          function apiBase() {
+              var url = params.url;
+              if (params.token === '{' + '$MERAKI.TOKEN}') {
+                  throw 'Please change {' + '$MERAKI.TOKEN} macro to the proper value.';
+              }
+              if (url.indexOf('http://') === -1 && url.indexOf('https://') === -1) {
+                  url = 'https://' + url;
+              }
+              if (!url.endsWith('/')) {
+                  url += '/';
+              }
+              tls.checkURL(url);
+              if (typeof params.httpproxy !== 'undefined' && params.httpproxy !== '') {
+                  request.setProxy(params.httpproxy);
+              }
+              return url;
+          }
+
+          function apiGet(url) {
+              for (var attempt = 0; attempt < 5; attempt++) {
+                  var body = request.get(url);
+                  var status = request.getStatus();
+                  Zabbix.log(4, '[ Meraki API ] [ ' + url + ' ] Received response with status code ' + status);
+
+                  if (status === 204) {
+                      return null;
+                  }
+                  if (status === 429) {
+                      Zabbix.sleep(2000);
+                      continue;
+                  }
+
+                  var data;
+                  try {
+                      data = JSON.parse(body);
+                  }
+                  catch (error) {
+                      throw 'Failed to parse response received from Meraki API (status code ' + status + ').';
+                  }
+                  if (status !== 200) {
+                      throw data && data.errors ? data.errors.join(', ') : 'Failed to receive data: invalid response status code ' + status + '.';
+                  }
+                  return data;
+              }
+              throw 'Failed to receive data: API rate limit exceeded.';
+          }
+
+          var data = apiGet(apiBase() + 'devices/' + encodeURIComponent(params.serial) + '/appliance/performance');
+
+          return data && typeof data.perfScore === 'number' ? String(data.perfScore) : '';
+        description: MX utilization (perfScore). The Meraki API provides it for primary appliances only.
+        timeout: '{$MERAKI.DATA.TIMEOUT}'
+        preprocessing:
+        - type: NOT_MATCHES_REGEX
+          parameters:
+          - '^$'
+          error_handler: DISCARD_VALUE
+        parameters:
+        - name: httpproxy
+          value: '{$MERAKI.HTTP_PROXY}'
+        - name: serial
+          value: '{$SERIAL}'
+        - name: tls_verify
+          value: '{$HTTP.TLS.VERIFY:"Cisco Meraki device"}'
+        - name: token
+          value: '{$MERAKI.TOKEN}'
+        - name: url
+          value: '{$MERAKI.API.URL}'
+        tags:
+        - tag: component
+          value: performance
+        trigger_prototypes:
+        - uuid: b13be65357dc4c93bd5a3aed5fff7832
+          expression: 'min(/Cisco Meraki device by HTTP/meraki.device.perf.score[{#SERIAL}],15m)>{$MERAKI.PERF.UTIL.MAX.WARN}'
+          name: 'Meraki: Device utilization is above {$MERAKI.PERF.UTIL.MAX.WARN}% for 15m'
+          priority: WARNING
+          tags:
+          - tag: scope
+            value: performance
+      master_item:
+        key: meraki.get.inventory
+      lld_macro_paths:
+      - lld_macro: '{#SERIAL}'
+        path: $.serial
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - |
+          var info = JSON.parse(value).deviceInfo;
+
+          return JSON.stringify(info && info.productType === 'appliance' ? [{serial: info.serial}] : []);
     macros:
     - macro: '{$HTTP.TLS.VERIFY}'
       value: full
@@ -604,6 +745,12 @@ zabbix_export:
     - macro: '{$MERAKI.UPLINK.LL.TIMESPAN}'
       value: '180'
       description: Timespan in seconds for getting device uplinks loss and quality stats. Used in the metric configuration and in the JavaScript API query. Must be between 1 and 86400 seconds.
+    - macro: '{$MERAKI.PERF.INTERVAL}'
+      value: '5m'
+      description: Update interval of the MX utilization.
+    - macro: '{$MERAKI.PERF.UTIL.MAX.WARN}'
+      value: '80'
+      description: MX utilization warning threshold, %.
     dashboards:
     - uuid: 76c4525eacc64f268572fefd76accc2f
       name: 'Meraki: General'
@@ -1358,6 +1505,225 @@ zabbix_export:
       tags:
       - tag: component
         value: policy
+    - uuid: 0e39c1a3810c404f886c17017ba45c2a
+      name: HA data
+      type: DEPENDENT
+      key: meraki.ha.data
+      delay: '0'
+      history: '0'
+      trends: '0'
+      value_type: TEXT
+      description: State of MX warm spare pairs, calculated from the uplink statuses.
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - |
+          var states = {};
+
+          (JSON.parse(value).uplinks || []).forEach(function (u) {
+              if (!u.networkName || !u.role) {
+                  return;
+              }
+              var net = states[u.networkName] || (states[u.networkName] = {});
+              // 1 = active, 2 = ready, 0 = no usable uplink
+              var state = u.status === 'active' ? 1 : (u.status === 'ready' ? 2 : 0);
+              if (net[u.role] === undefined || state === 1 || (state === 2 && net[u.role] === 0)) {
+                  net[u.role] = state;
+              }
+          });
+
+          return JSON.stringify(Object.keys(states).filter(function (name) {
+              return states[name].spare !== undefined;
+          }).map(function (name) {
+              var primary = states[name].primary || 0,
+                  spare = states[name].spare;
+              return {
+                  networkName: name,
+                  primary: primary,
+                  spare: spare,
+                  active: (primary === 1 ? 1 : 0) + (spare === 1 ? 2 : 0)
+              };
+          }));
+      master_item:
+        key: meraki.get.networks
+      tags:
+      - tag: component
+        value: raw
+    - uuid: b71f392058d147e0b93e984c0232a0b9
+      name: Get uplink usage
+      type: SCRIPT
+      key: meraki.get.uplink.usage
+      delay: '{$MERAKI.UPLINK.USAGE.INTERVAL}'
+      history: '0'
+      trends: '0'
+      value_type: TEXT
+      params: |
+        const CTlsConfig = function (raw_value) {
+            raw_value = String(raw_value).trim().toLowerCase();
+
+            if (['none', 'peer', 'full'].indexOf(raw_value) === -1) {
+                raw_value = 'full';
+            }
+
+            this.options = {
+                SSLVerifyPeer: (raw_value === 'peer' || raw_value === 'full'),
+                SSLVerifyHost: (raw_value === 'full')
+            };
+
+            this.enabled = (raw_value !== 'none');
+
+            this.checkURL = function (url) {
+                if (this.enabled && !/^https:\/\//i.test(url)) {
+                    throw 'TLS certificate verification is enabled by {$' + 'HTTP.TLS.VERIFY}, but the URL uses plain HTTP: ' + url +
+                    '. Use an "https://" URL, or set {$' + 'HTTP.TLS.VERIFY} to `none` to disable verification.';
+                }
+
+                return url;
+            };
+        }
+
+
+        var params = JSON.parse(value);
+
+        var tls = new CTlsConfig(params.tls_verify);
+
+        var request = new HttpRequest(tls.options);
+
+        request.addHeader('X-Cisco-Meraki-API-Key:' + params.token);
+        request.addHeader('User-Agent: ZabbixServer/1.2 Zabbix');
+
+
+        function apiBase() {
+            var url = params.url;
+            if (params.token === '{' + '$MERAKI.TOKEN}') {
+                throw 'Please change {' + '$MERAKI.TOKEN} macro to the proper value.';
+            }
+            if (url.indexOf('http://') === -1 && url.indexOf('https://') === -1) {
+                url = 'https://' + url;
+            }
+            if (!url.endsWith('/')) {
+                url += '/';
+            }
+            tls.checkURL(url);
+            if (typeof params.httpproxy !== 'undefined' && params.httpproxy !== '') {
+                request.setProxy(params.httpproxy);
+            }
+            return url;
+        }
+
+        function apiGet(url) {
+            for (var attempt = 0; attempt < 5; attempt++) {
+                var body = request.get(url);
+                var status = request.getStatus();
+                Zabbix.log(4, '[ Meraki API ] [ ' + url + ' ] Received response with status code ' + status);
+
+                if (status === 204) {
+                    return null;
+                }
+                if (status === 429) {
+                    Zabbix.sleep(2000);
+                    continue;
+                }
+
+                var data;
+                try {
+                    data = JSON.parse(body);
+                }
+                catch (error) {
+                    throw 'Failed to parse response received from Meraki API (status code ' + status + ').';
+                }
+                if (status !== 200) {
+                    throw data && data.errors ? data.errors.join(', ') : 'Failed to receive data: invalid response status code ' + status + '.';
+                }
+                return data;
+            }
+            throw 'Failed to receive data: API rate limit exceeded.';
+        }
+
+        var uplinks = [],
+            error_msg = '';
+
+        try {
+            var timespan = parseInt(params.timespan, 10);
+            if (!(timespan >= 60 && timespan <= 1209600)) {
+                throw 'Macro {' + '$MERAKI.UPLINK.USAGE.INTERVAL} must be given in seconds, from 60 to 1209600.';
+            }
+
+            var networks = apiGet(apiBase() + 'organizations/' + encodeURIComponent(params.organizationId) +
+                '/appliance/uplinks/usage/byNetwork?timespan=' + timespan) || [];
+
+            networks.forEach(function (network) {
+                var totals = {};
+                (network.byUplink || []).forEach(function (u) {
+                    var t = totals[u.interface] || (totals[u.interface] = {sent: 0, received: 0});
+                    t.sent += u.sent || 0;
+                    t.received += u.received || 0;
+                });
+                Object.keys(totals).forEach(function (name) {
+                    uplinks.push({
+                        id: network.networkId + '_' + name,
+                        networkId: network.networkId,
+                        networkName: network.name,
+                        'interface': name,
+                        sent: totals[name].sent,
+                        received: totals[name].received,
+                        sentBps: Math.round(totals[name].sent * 8 / timespan),
+                        receivedBps: Math.round(totals[name].received * 8 / timespan)
+                    });
+                });
+            });
+        }
+        catch (error) {
+            error_msg = error;
+        }
+
+        return JSON.stringify({uplinks: uplinks, error: error_msg.toString()});
+      description: Data transferred over MX WAN uplinks during the last interval.
+      timeout: '{$MERAKI.DATA.TIMEOUT}'
+      parameters:
+      - name: httpproxy
+        value: '{$MERAKI.HTTP_PROXY}'
+      - name: organizationId
+        value: '{$ID}'
+      - name: timespan
+        value: '{$MERAKI.UPLINK.USAGE.INTERVAL}'
+      - name: tls_verify
+        value: '{$HTTP.TLS.VERIFY:"Cisco Meraki organization"}'
+      - name: token
+        value: '{$MERAKI.TOKEN}'
+      - name: url
+        value: '{$MERAKI.API.URL}'
+      tags:
+      - tag: component
+        value: raw
+    - uuid: edaf0aafead0422ca176a3d3a6b31a43
+      name: Uplink usage item errors
+      type: DEPENDENT
+      key: meraki.get.uplink.usage.errors
+      delay: '0'
+      trends: '0'
+      value_type: TEXT
+      description: Errors of the uplink usage data item.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - '$.error'
+      - type: DISCARD_UNCHANGED_HEARTBEAT
+        parameters:
+        - 1h
+      master_item:
+        key: meraki.get.uplink.usage
+      tags:
+      - tag: component
+        value: error
+      triggers:
+      - uuid: f8243d36b59c41d68031d516ed902282
+        expression: 'length(last(/Cisco Meraki organization by HTTP/meraki.get.uplink.usage.errors))>0'
+        name: 'Meraki: There are errors in ''Get uplink usage'' metric'
+        priority: WARNING
+        tags:
+        - tag: scope
+          value: availability
     discovery_rules:
     - uuid: 596c6122c6244dee83e3b55e30e4fda0
       name: Administrators discovery
@@ -2485,6 +2851,212 @@ zabbix_export:
       - type: JSONPATH
         parameters:
         - $.vpnStatuses
+    - uuid: c165b2c0333b41e89f69fad32bd968f2
+      name: HA pairs discovery
+      type: DEPENDENT
+      key: meraki.ha.discovery
+      delay: '0'
+      filter:
+        evaltype: AND
+        conditions:
+        - macro: '{#NETWORK.NAME}'
+          value: '{$MERAKI.LLD.UPLINK.NETWORK.NAME.MATCHES}'
+          formulaid: A
+        - macro: '{#NETWORK.NAME}'
+          value: '{$MERAKI.LLD.UPLINK.NETWORK.NAME.NOT_MATCHES}'
+          operator: NOT_MATCHES_REGEX
+          formulaid: B
+      description: Networks with an MX warm spare.
+      item_prototypes:
+      - uuid: 2a597453f3df4134bb8265ce2ec48a30
+        name: 'HA [{#NETWORK.NAME}]: Active unit'
+        type: DEPENDENT
+        key: 'meraki.ha.active[{#NETWORK.NAME}]'
+        delay: '0'
+        description: Which MX carries the traffic.
+        valuemap:
+          name: HA active unit
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - '$[?(@.networkName==''{#NETWORK.NAME}'')].active.first()'
+          error_handler: DISCARD_VALUE
+        master_item:
+          key: meraki.ha.data
+        tags: &id001
+        - tag: component
+          value: network
+        - tag: component
+          value: ha
+        - tag: network
+          value: '{#NETWORK.NAME}'
+        trigger_prototypes:
+        - uuid: a38e7f6502db42c5a75c7fa4197a6577
+          expression: 'last(/Cisco Meraki organization by HTTP/meraki.ha.active[{#NETWORK.NAME}])=2'
+          name: 'Meraki: HA [{#NETWORK.NAME}]: Failover, traffic runs on the spare MX'
+          priority: HIGH
+          tags:
+          - tag: scope
+            value: availability
+        - uuid: 6ec55a7f6ff24d4ab888ac4a06811718
+          expression: 'last(/Cisco Meraki organization by HTTP/meraki.ha.active[{#NETWORK.NAME}])=3'
+          name: 'Meraki: HA [{#NETWORK.NAME}]: Primary and spare both report an active uplink'
+          priority: HIGH
+          tags:
+          - tag: scope
+            value: availability
+        - uuid: fa00bb3194b64ed19dc7f1cf49e45b63
+          expression: 'last(/Cisco Meraki organization by HTTP/meraki.ha.active[{#NETWORK.NAME}])=0'
+          name: 'Meraki: HA [{#NETWORK.NAME}]: Neither MX reports an active uplink'
+          priority: HIGH
+          tags:
+          - tag: scope
+            value: availability
+      - uuid: d07794f4f6f940e7922c8f513c9f739d
+        name: 'HA [{#NETWORK.NAME}]: Primary MX state'
+        type: DEPENDENT
+        key: 'meraki.ha.primary[{#NETWORK.NAME}]'
+        delay: '0'
+        description: Uplink state of the primary MX.
+        valuemap:
+          name: HA unit state
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - '$[?(@.networkName==''{#NETWORK.NAME}'')].primary.first()'
+          error_handler: DISCARD_VALUE
+        master_item:
+          key: meraki.ha.data
+        tags: *id001
+      - uuid: fba83ce2fa454fefbefa56f3ec69f249
+        name: 'HA [{#NETWORK.NAME}]: Spare MX state'
+        type: DEPENDENT
+        key: 'meraki.ha.spare[{#NETWORK.NAME}]'
+        delay: '0'
+        description: Uplink state of the spare MX.
+        valuemap:
+          name: HA unit state
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - '$[?(@.networkName==''{#NETWORK.NAME}'')].spare.first()'
+          error_handler: DISCARD_VALUE
+        master_item:
+          key: meraki.ha.data
+        tags: *id001
+        trigger_prototypes:
+        - uuid: fa83ae1ddcd3421cab8b288661536356
+          expression: 'last(/Cisco Meraki organization by HTTP/meraki.ha.spare[{#NETWORK.NAME}])=0'
+          name: 'Meraki: HA [{#NETWORK.NAME}]: Spare MX is not ready, redundancy is lost'
+          priority: WARNING
+          tags:
+          - tag: scope
+            value: availability
+      master_item:
+        key: meraki.ha.data
+      lld_macro_paths:
+      - lld_macro: '{#NETWORK.NAME}'
+        path: $.networkName
+    - uuid: af360f4106d646e0a9aa735ae0b48dcc
+      name: Uplink usage discovery
+      type: DEPENDENT
+      key: meraki.uplink.usage.discovery
+      delay: '0'
+      filter:
+        evaltype: AND
+        conditions:
+        - macro: '{#NETWORK.NAME}'
+          value: '{$MERAKI.LLD.UPLINK.NETWORK.NAME.MATCHES}'
+          formulaid: A
+        - macro: '{#NETWORK.NAME}'
+          value: '{$MERAKI.LLD.UPLINK.NETWORK.NAME.NOT_MATCHES}'
+          operator: NOT_MATCHES_REGEX
+          formulaid: B
+      description: WAN uplinks with usage data.
+      item_prototypes:
+      - uuid: 03f114ed4b304c779250896af7a0e92f
+        name: 'Uplink [{#INTERFACE}]: [{#NETWORK.NAME}]: Data sent'
+        type: DEPENDENT
+        key: 'meraki.uplink.usage.sent[{#NETWORK.ID},{#INTERFACE}]'
+        delay: '0'
+        description: Bytes sent during the last interval.
+        units: B
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - '$.uplinks[?(@.id==''{#USAGE.ID}'')].sent.first()'
+          error_handler: DISCARD_VALUE
+        master_item:
+          key: meraki.get.uplink.usage
+        tags: &id002
+        - tag: component
+          value: network
+        - tag: component
+          value: uplink
+        - tag: interface
+          value: '{#INTERFACE}'
+        - tag: network
+          value: '{#NETWORK.NAME}'
+      - uuid: dfb70df4d98f4521b55a07f641360c23
+        name: 'Uplink [{#INTERFACE}]: [{#NETWORK.NAME}]: Data received'
+        type: DEPENDENT
+        key: 'meraki.uplink.usage.received[{#NETWORK.ID},{#INTERFACE}]'
+        delay: '0'
+        description: Bytes received during the last interval.
+        units: B
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - '$.uplinks[?(@.id==''{#USAGE.ID}'')].received.first()'
+          error_handler: DISCARD_VALUE
+        master_item:
+          key: meraki.get.uplink.usage
+        tags: *id002
+      - uuid: 3692c6d8487843f59392d40a280920e2
+        name: 'Uplink [{#INTERFACE}]: [{#NETWORK.NAME}]: Upload rate'
+        type: DEPENDENT
+        key: 'meraki.uplink.usage.sent.bps[{#NETWORK.ID},{#INTERFACE}]'
+        delay: '0'
+        description: Average upload rate during the last interval.
+        units: bps
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - '$.uplinks[?(@.id==''{#USAGE.ID}'')].sentBps.first()'
+          error_handler: DISCARD_VALUE
+        master_item:
+          key: meraki.get.uplink.usage
+        tags: *id002
+      - uuid: a36990ff170e4c21887b87422313b42a
+        name: 'Uplink [{#INTERFACE}]: [{#NETWORK.NAME}]: Download rate'
+        type: DEPENDENT
+        key: 'meraki.uplink.usage.received.bps[{#NETWORK.ID},{#INTERFACE}]'
+        delay: '0'
+        description: Average download rate during the last interval.
+        units: bps
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - '$.uplinks[?(@.id==''{#USAGE.ID}'')].receivedBps.first()'
+          error_handler: DISCARD_VALUE
+        master_item:
+          key: meraki.get.uplink.usage
+        tags: *id002
+      master_item:
+        key: meraki.get.uplink.usage
+      lld_macro_paths:
+      - lld_macro: '{#INTERFACE}'
+        path: $.interface
+      - lld_macro: '{#NETWORK.ID}'
+        path: $.networkId
+      - lld_macro: '{#NETWORK.NAME}'
+        path: $.networkName
+      - lld_macro: '{#USAGE.ID}'
+        path: $.id
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - '$.uplinks'
     macros:
     - macro: '{$HTTP.TLS.VERIFY}'
       value: full
@@ -2584,6 +3156,9 @@ zabbix_export:
     - macro: '{$MERAKI.VPN.STATS.TIMESPAN}'
       value: '180'
       description: Timespan in seconds for getting organization appliance VPN stats. Used in the metric configuration and in the JavaScript API query. Must be between 1 and 86400 seconds.
+    - macro: '{$MERAKI.UPLINK.USAGE.INTERVAL}'
+      value: '600'
+      description: Update interval and time window of the uplink usage data, in seconds.
     dashboards:
     - uuid: 2d10effbfff447f6937877f25d12646a
       name: 'Meraki: General'
@@ -2693,6 +3268,26 @@ zabbix_export:
         newvalue: not connected
       - value: '10'
         newvalue: unknown
+    - uuid: b3a55e0aa33a45ac9a11d707a681b4c2
+      name: HA active unit
+      mappings:
+      - value: '0'
+        newvalue: none
+      - value: '1'
+        newvalue: primary
+      - value: '2'
+        newvalue: spare
+      - value: '3'
+        newvalue: both
+    - uuid: 903c09fa6fa440b7a6609df921b4d7f6
+      name: HA unit state
+      mappings:
+      - value: '0'
+        newvalue: down
+      - value: '1'
+        newvalue: active
+      - value: '2'
+        newvalue: ready
   - uuid: 2fca6b60914b4fa98132b1a7885ab014
     template: Cisco Meraki dashboard by HTTP
     name: Cisco Meraki dashboard by HTTP

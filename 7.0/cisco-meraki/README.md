@@ -9,8 +9,8 @@ Template file: `cisco_meraki.yaml`
 | Template | Linked | Purpose |
 |---|---|---|
 | `Cisco Meraki dashboard by HTTP` | **manually, to one host** | Discovers organizations and devices |
-| `Cisco Meraki organization by HTTP` | automatically | Administrators, licenses, networks, SAML roles, uplinks, VPN |
-| `Cisco Meraki device by HTTP` | automatically | Status, inventory, uplink loss and latency |
+| `Cisco Meraki organization by HTTP` | automatically | Administrators, licenses, networks, SAML roles, uplinks, VPN, HA, uplink usage |
+| `Cisco Meraki device by HTTP` | automatically | Status, inventory, uplink loss and latency, MX utilization |
 
 ## Changes compared to the official templates
 
@@ -21,7 +21,27 @@ Template file: `cisco_meraki.yaml`
 - Static device group is `Cisco - Devices`
 - Organization discovery rule is named `Cisco Meraki discovery`; its host is named `Cisco Meraki Cloud Data` (the organization name is appended when there is more than one organization) and is placed in the group `Cisco Meraki` instead of a cloud region group
 
-Items, item prototypes and triggers are unchanged.
+The original items, item prototypes and triggers are unchanged. The following were added.
+
+## Added monitoring
+
+| What | Where | Triggers |
+|---|---|---|
+| MX utilization (`perfScore`) | security appliance hosts | above `{$MERAKI.PERF.UTIL.MAX.WARN}` (80 %) for 15 minutes |
+| Warm spare (HA): active unit, primary and spare state | organization host, one set per HA network | traffic on spare, both active, none active, spare not ready |
+| WAN uplink data sent and received, average rate | organization host, per network and uplink | none |
+
+| Macro | Default | Meaning |
+|---|---|---|
+| `{$MERAKI.PERF.INTERVAL}` | `5m` | utilization update interval |
+| `{$MERAKI.PERF.UTIL.MAX.WARN}` | `80` | utilization warning threshold, % |
+| `{$MERAKI.UPLINK.USAGE.INTERVAL}` | `600` | uplink usage interval and time window, seconds |
+
+Notes:
+
+- The HA state is derived from uplink statuses: the spare is expected to report `ready` while passive and `active` after a failover. A switchover shorter than the polling interval of the network data (3 minutes) can be missed.
+- The API provides utilization for primary appliances only, so the item of a spare MX may stay without data or be reported as not supported.
+- HA and uplink usage discovery follow `{$MERAKI.LLD.UPLINK.NETWORK.NAME.MATCHES}` / `NOT_MATCHES`.
 
 ## Requirements
 
