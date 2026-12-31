@@ -2960,12 +2960,12 @@ zabbix_export:
       host_prototypes:
       - uuid: 59cd2e995b814d7e9f8411dbc7420c76
         host: meraki-organization-{#ID}
-        name: Cisco Meraki {#NAME}
+        name: '{#NAME}'
         group_links:
         - group:
             name: Applications
         group_prototypes:
-        - name: '{#REGION}'
+        - name: '{#ORG.GROUP}'
         templates:
         - name: Cisco Meraki organization by HTTP
         macros:
@@ -2979,14 +2979,21 @@ zabbix_export:
         path: $.id
       - lld_macro: '{#NAME}'
         path: $.name
-      - lld_macro: '{#REGION}'
-        path: $.cloud.region.name
       - lld_macro: '{#URL}'
         path: $.url
+      - lld_macro: '{#ORG.GROUP}'
+        path: $.group
       preprocessing:
       - type: JSONPATH
         parameters:
         - $.organizations
+      - type: JAVASCRIPT
+        parameters:
+        - |
+          return JSON.stringify(JSON.parse(value).map(function (o) {
+              o.group = 'Cisco Meraki Organization';
+              return o;
+          }));
     macros:
     - macro: '{$HTTP.TLS.VERIFY}'
       value: full
