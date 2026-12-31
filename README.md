@@ -14,10 +14,10 @@ All templates in this repository share the same design philosophy:
 | Template | Path | Monitors |
 |---|---|---|
 | **UniFi Network API by HTTP** | [`7.0/unifi-network/`](7.0/unifi-network/) | Controller/application status, devices (APs, switches, gateways), clients, WiFi SSIDs, switch ports |
-| **UniFi Network by Site Manager** | [`7.0/unifi-network-sitemanager/`](7.0/unifi-network-sitemanager/) | Remote consoles and devices, discovered as separate hosts |
+| **UniFi Network by Site Manager** | [`7.0/unifi-network-sitemanager/`](7.0/unifi-network-sitemanager/) | Remote consoles and devices, discovered as separate hosts and grouped by name |
 | **UniFi Protect** | [`7.0/unifi-protect/`](7.0/unifi-protect/) | Protect application status, NVR identity, cameras (inventory + online state) |
 
-The repository also contains a modified **Cisco Meraki dashboard** template with the same category grouping: [`7.0/cisco-meraki/`](7.0/cisco-meraki/) (licensed differently, see its README).
+The repository also contains a complete set of modified **Cisco Meraki** templates (dashboard, organization, device) with the same category grouping: [`7.0/cisco-meraki/`](7.0/cisco-meraki/) (licensed differently, see its README).
 
 Each subfolder has its own `README.md` with full details: what's monitored, all macros, required UniFi-side setup (API keys, dedicated accounts) and known limitations. Start there before importing a template.
 
@@ -46,6 +46,8 @@ The top-level `7.0/` folder reflects the Zabbix template export format version, 
 
 ## Requirements
 
+The points below apply to the local UniFi templates. The Site Manager and Meraki templates use cloud APIs, see their READMEs.
+
 - Zabbix 7.0 server (the YAML export format used here is specific to 7.0; importing into older Zabbix versions will likely fail or require manual adjustment)
 - Network access from the Zabbix server/proxy to the UniFi controller over HTTPS
 - A UniFi controller running UniFi OS (self-hosted VM, UDM/UDR, Cloud Gateway, UNVR, etc.) with the Integration API enabled
@@ -54,7 +56,7 @@ The top-level `7.0/` folder reflects the Zabbix template export format version, 
 ## Quick start
 
 1. Pick the template you need from the table above and open its README.
-2. Generate the required API key(s) / local account on your UniFi controller as described there.
+2. Generate the required API key(s) / local account as described there (Site Manager and Meraki installation differs, follow their READMEs).
 3. Import the corresponding `.yaml` file in Zabbix (**Data collection → Templates → Import**).
 4. Link the template to a host and override the macros (API base URL/IP, API key, site ID, credentials) at the **host** level — never edit secrets directly on the template.
 5. Mark any credential macro as **Secret text** in Zabbix if it isn't already.
@@ -65,4 +67,4 @@ These templates are tested against UniFi OS and Zabbix 7.0 at the time of writin
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Exception: [`7.0/cisco-meraki/`](7.0/cisco-meraki/) is derived from an official Zabbix template and keeps Zabbix's license.
+MIT — see [LICENSE](LICENSE). Exception: [`7.0/cisco-meraki/`](7.0/cisco-meraki/) is derived from official Zabbix templates and keeps Zabbix's license.
