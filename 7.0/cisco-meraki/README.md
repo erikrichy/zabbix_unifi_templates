@@ -19,7 +19,7 @@ Template file: `cisco_meraki.yaml`
 - Discovered devices carry only `category` tags, one per group
 - Template tags `class` and `target` removed
 - Static device group is `Cisco - Devices`
-- Organization discovery rule is named `Cisco Meraki discovery`, its host `Cisco Meraki <organization name>`
+- Organization discovery rule is named `Cisco Meraki discovery`; its host is named `Cisco Meraki Cloud Data` (the organization name is appended when there is more than one organization) and is placed in the group `Cisco Meraki` instead of a cloud region group
 
 Items, item prototypes and triggers are unchanged.
 
