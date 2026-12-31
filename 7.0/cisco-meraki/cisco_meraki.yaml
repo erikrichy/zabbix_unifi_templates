@@ -2960,7 +2960,7 @@ zabbix_export:
       host_prototypes:
       - uuid: 59cd2e995b814d7e9f8411dbc7420c76
         host: meraki-organization-{#ID}
-        name: '{#NAME}'
+        name: '{#ORG.HOST}'
         group_links:
         - group:
             name: Applications
@@ -2983,6 +2983,8 @@ zabbix_export:
         path: $.url
       - lld_macro: '{#ORG.GROUP}'
         path: $.group
+      - lld_macro: '{#ORG.HOST}'
+        path: $.host
       preprocessing:
       - type: JSONPATH
         parameters:
@@ -2990,8 +2992,11 @@ zabbix_export:
       - type: JAVASCRIPT
         parameters:
         - |
-          return JSON.stringify(JSON.parse(value).map(function (o) {
-              o.group = 'Cisco Meraki Organization';
+          var orgs = JSON.parse(value);
+
+          return JSON.stringify(orgs.map(function (o) {
+              o.group = 'Cisco Meraki';
+              o.host = 'Cisco Meraki Cloud Data' + (orgs.length > 1 ? ' ' + o.name : '');
               return o;
           }));
     macros:
