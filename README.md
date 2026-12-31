@@ -1,10 +1,10 @@
 # Zabbix UniFi Templates
 
-A collection of Zabbix 7.0 templates for monitoring **Ubiquiti UniFi** infrastructure (Network and Protect) via the official local Integration APIs and HTTP Agent items — no external scripts, no Zabbix proxy, and no additional software running on the UniFi controller.
+A collection of Zabbix 7.0 templates for monitoring **Ubiquiti UniFi** infrastructure (Network and Protect) via the official Integration APIs, locally or remotely through UniFi Site Manager — no external scripts, no Zabbix proxy, and no additional software running on the UniFi controller.
 
 All templates in this repository share the same design philosophy:
 
-- **HTTP Agent only.** No custom external scripts, no Python/bash polling scripts, no Zabbix sender. Everything runs as native Zabbix item types (HTTP Agent, Dependent, Calculated) with JSONPath/JavaScript preprocessing.
+- **Native item types only.** No external scripts, no Python/bash polling, no Zabbix sender. Everything runs as HTTP Agent, Script and Dependent items with JSONPath/JavaScript preprocessing.
 - **Read-only against UniFi.** Every template assumes a dedicated, read-only API key and/or local account on the UniFi controller — these templates never write to or change UniFi configuration.
 - **Low-Level Discovery (LLD) for inventory that changes.** Devices, cameras, SSIDs, and switch ports are auto-discovered, so adding/removing hardware doesn't require manual Zabbix configuration.
 - **Sane trigger defaults.** Triggers that are safe to enable everywhere (device offline, API unreachable, high CPU/memory) are active by default. Triggers that depend on your specific topology (e.g. per-port link state) are shipped disabled, so importing a template doesn't flood you with irrelevant alarms.
@@ -14,7 +14,10 @@ All templates in this repository share the same design philosophy:
 | Template | Path | Monitors |
 |---|---|---|
 | **UniFi Network API by HTTP** | [`7.0/unifi-network/`](7.0/unifi-network/) | Controller/application status, devices (APs, switches, gateways), clients, WiFi SSIDs, switch ports |
+| **UniFi Network by Site Manager** | [`7.0/unifi-network-sitemanager/`](7.0/unifi-network-sitemanager/) | Remote consoles and devices, discovered as separate hosts |
 | **UniFi Protect** | [`7.0/unifi-protect/`](7.0/unifi-protect/) | Protect application status, NVR identity, cameras (inventory + online state) |
+
+The repository also contains a modified **Cisco Meraki dashboard** template with the same category grouping: [`7.0/cisco-meraki/`](7.0/cisco-meraki/) (licensed differently, see its README).
 
 Each subfolder has its own `README.md` with full details: what's monitored, all macros, required UniFi-side setup (API keys, dedicated accounts) and known limitations. Start there before importing a template.
 
@@ -25,6 +28,12 @@ zabbix_unifi_templates/
 ├── README.md                 ← you are here
 ├── LICENSE
 └── 7.0/                      ← templates targeting Zabbix 7.0 YAML export format
+    ├── cisco-meraki/
+    │   ├── README.md
+    │   └── cisco_meraki.yaml
+    ├── unifi-network-sitemanager/
+    │   ├── README.md
+    │   └── unifi_network_sitemanager.yaml
     ├── unifi-network/
     │   ├── README.md
     │   └── unifi_network.yaml
@@ -56,4 +65,4 @@ These templates are tested against UniFi OS and Zabbix 7.0 at the time of writin
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). Exception: [`7.0/cisco-meraki/`](7.0/cisco-meraki/) is derived from an official Zabbix template and keeps Zabbix's license.
