@@ -14,8 +14,8 @@ Template file: `unifi_network_sitemanager.yaml`. Tested with Zabbix 7.0.32.
 
 ```
 UniFi-SiteManager (manual host, holds the API key)
- |-> console hosts  -> group "Unifi - Controllers"
- |-> device hosts   -> group "Unifi - Devices" + your category
+ |-> console hosts  -> group "Unifi - Controllers" + your categories
+ |-> device hosts   -> group "Unifi - Devices" + your categories
 ```
 
 All discovery runs on one host because Zabbix 7.0 does not support nested host prototypes.
@@ -42,7 +42,7 @@ Console IDs and Site IDs are discovered automatically.
 | Macro | Default | Description |
 |---|---|---|
 | `{$UNIFI.API.KEY}` | none | Site Manager API key, required |
-| `{$UNIFI.CATEGORY.MAP}` | empty | Device categories, see below |
+| `{$UNIFI.CATEGORY.MAP}` | empty | Console and device categories, see below |
 | `{$UNIFI.CONSOLE.MATCHES}` | `.*` | Regex of console names to include |
 | `{$UNIFI.CONSOLE.NOT_MATCHES}` | `CHANGE_IF_NEEDED` | Regex of console names to exclude |
 | `{$UNIFI.POLL.DISCOVERY}` | `5m` | Discovery interval |
@@ -50,20 +50,26 @@ Console IDs and Site IDs are discovered automatically.
 
 Polling intervals and thresholds of the console and device templates (`{$UNIFI.POLL.*}`, `{$UNIFI.CPU.HIGH}`, `{$UNIFI.MEM.HIGH}`, `{$UNIFI.DATA.STALE}`) have defaults in those templates.
 
-## Device categories (host groups)
+## Categories (host groups)
+
+`{$UNIFI.CATEGORY.MAP}` applies to **consoles and devices**:
 
 ```
-{$UNIFI.CATEGORY.MAP} = Switch=SW;Access points=AP;Office=^OFF-
+{$UNIFI.CATEGORY.MAP} = Switch=SW;HQ=^HQ-;Network=.
 ```
 
-- Format: `Group name=regex on device name`, rules separated by `;`
-- Case-insensitive, first match wins, one category per device
-- `^` means start of name, `$` means end of name
+- Format: `Group name=regex on host name`, rules separated by `;`
+- Case-insensitive
+- **Every matching rule adds a group**, up to 4 per host
+- `^` means start of name, `$` means end of name, `.` matches every host
 - No match: group `Uncategorized`
 - Do not use apostrophes in the macro
 - A category group must **not** already exist as a manually created group, otherwise Zabbix does not link discovered hosts to it
+- Using the same name in the [Cisco Meraki template](../cisco-meraki/) puts hosts from both vendors into one group
 
-Discovered hosts also carry the tags `console`, `type`, `model` and `category`.
+Zabbix lists such groups with the names of the discovery rules that created them; this is expected.
+
+Discovered hosts also carry the tags `console`, `type` and `category` (first match); devices additionally `model`.
 
 ## What is monitored
 

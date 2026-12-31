@@ -1049,6 +1049,7 @@ zabbix_export:
     macros:
     - macro: '{$UNIFI.CATEGORY.MAP}'
       value: ''
+      description: Group=regex on device name, separated by semicolons. Every matching rule adds a group, up to 4.
     - macro: '{$UNIFI.CONSOLE.MATCHES}'
       value: .*
     - macro: '{$UNIFI.CONSOLE.NOT_MATCHES}'
@@ -1088,12 +1089,17 @@ zabbix_export:
             return out;
         }
         var rules = p.map.split(';');
-        function category(name) {
+        function categories(name) {
+            var out = [];
             for (var i = 0; i < rules.length; i++) {
                 var k = rules[i].indexOf('=');
-                if (k > 0 && new RegExp(rules[i].slice(k + 1).trim(), 'i').test(name)) return rules[i].slice(0, k).trim();
+                if (k < 1 || !new RegExp(rules[i].slice(k + 1).trim(), 'i').test(name)) continue;
+                var g = rules[i].slice(0, k).trim();
+                if (out.indexOf(g) < 0) out.push(g);
             }
-            return 'Uncategorized';
+            if (!out.length) out.push('Uncategorized');
+            while (out.length < 4) out.push(out[0]);
+            return out;
         }
         function type(d) {
             var f = d.features || [], m = String(d.model || '').toUpperCase();
@@ -1118,6 +1124,11 @@ zabbix_export:
             if (!network || !match.test(name) || skip.test(name)) return;
             var base = 'https://api.ui.com/v1/connector/consoles/' + h.id;
             var con = {id: h.id, key: String(h.id).replace(/[^0-9A-Za-z]/g, '').slice(-48), name: name, siteId: '00000000-0000-0000-0000-000000000000'};
+            var cc = categories(name);
+            con.category = cc[0];
+            con.category2 = cc[1];
+            con.category3 = cc[2];
+            con.category4 = cc[3];
             res.consoles.push(con);
             if (s.state !== 'connected') return;
             try {
@@ -1127,7 +1138,8 @@ zabbix_export:
                 sites.forEach(function (site) {
                     all(api + '/' + site.id + '/devices').forEach(function (d) {
                         var dn = String(d.name || d.macAddress);
-                        res.devices.push({id: d.id, name: dn, model: d.model, type: type(d), category: category(dn),
+                        var cats = categories(dn);
+                        res.devices.push({id: d.id, name: dn, model: d.model, type: type(d), category: cats[0], category2: cats[1], category3: cats[2], category4: cats[3],
                             console: name, consoleId: h.id, siteId: site.id});
                     });
                 });
@@ -1194,6 +1206,14 @@ zabbix_export:
         path: $.name
       - lld_macro: '{#SITE_ID}'
         path: $.siteId
+      - lld_macro: '{#CATEGORY}'
+        path: $.category
+      - lld_macro: '{#CATEGORY2}'
+        path: $.category2
+      - lld_macro: '{#CATEGORY3}'
+        path: $.category3
+      - lld_macro: '{#CATEGORY4}'
+        path: $.category4
       host_prototypes:
       - uuid: c31e2db0db294377b625484883b2b4e4
         host: unifi-console-{#CONSOLE_KEY}
@@ -1215,6 +1235,13 @@ zabbix_export:
           value: '{#CONSOLE}'
         - tag: type
           value: Controller
+        - tag: category
+          value: '{#CATEGORY}'
+        group_prototypes:
+        - name: '{#CATEGORY}'
+        - name: '{#CATEGORY2}'
+        - name: '{#CATEGORY3}'
+        - name: '{#CATEGORY4}'
     - uuid: ad59086cc0d4404d82766ead5a6c8042
       name: UniFi devices discovery
       type: DEPENDENT
@@ -1245,6 +1272,12 @@ zabbix_export:
         path: $.consoleId
       - lld_macro: '{#SITE_ID}'
         path: $.siteId
+      - lld_macro: '{#CATEGORY2}'
+        path: $.category2
+      - lld_macro: '{#CATEGORY3}'
+        path: $.category3
+      - lld_macro: '{#CATEGORY4}'
+        path: $.category4
       host_prototypes:
       - uuid: c7597ac3295545b2849cc801da708901
         host: unifi-{#DEVICE_ID}
@@ -1254,6 +1287,9 @@ zabbix_export:
             name: Unifi - Devices
         group_prototypes:
         - name: '{#CATEGORY}'
+        - name: '{#CATEGORY2}'
+        - name: '{#CATEGORY3}'
+        - name: '{#CATEGORY4}'
         templates:
         - name: UniFi Network Device by Site Manager
         macros:
