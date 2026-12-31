@@ -1,130 +1,103 @@
-# UniFi Network API by Site Manager (read-only)
+# UniFi Network by Site Manager (with host discovery)
 
-Zabbix 7.0 template for monitoring **remote UniFi consoles** through the UniFi Site Manager Cloud Connector (`api.ui.com`). No VPN, port forwarding or local user is needed.
+Zabbix 7.0 templates for monitoring **remote UniFi consoles** through the UniFi Site Manager Cloud Connector (`api.ui.com`). One host with one API key discovers every console and every device as separate Zabbix hosts. No VPN, port forwarding or local user is needed.
 
-Template file: `unifi_network_sitemanager.yaml`
-Template name in Zabbix: `UniFi Network API by Site Manager read-only`
+Template file: `unifi_network_sitemanager.yaml`. Tested with Zabbix 7.0.32.
 
-Tested with Zabbix 7.0.32 and UniFi Network 11.1.65.
+## Templates in the file
+
+| Template | Linked | Purpose |
+|---|---|---|
+| `UniFi Site Manager Discovery` | **manually, to one host** | Discovers consoles and devices |
+| `UniFi Network Console by Site Manager` | automatically | Console state, summaries, SSIDs |
+| `UniFi Network Device by Site Manager` | automatically | Device health and switch ports |
+
+```
+UniFi-SiteManager (manual host, holds the API key)
+ |-> console hosts  -> group "Unifi - Controllers"
+ |-> device hosts   -> group "Unifi - Devices" + your category
+```
+
+All discovery runs on one host because Zabbix 7.0 does not support nested host prototypes.
 
 ## Requirements
 
 - Zabbix 7.0 server or proxy with outbound HTTPS to `api.ui.com`
-- Console online, firmware 5.0.3 or later, with the UniFi Network application running
-- Site Manager API key from **unifi.ui.com > Settings > API Keys** (a local console API key does not work with `api.ui.com`)
-- At least read access to the console. Ownership is not required.
-
-## Find your Console ID and Site ID
-
-The commands work in `zsh` (macOS) and `bash`. They require `curl` and `jq`.
-
-### 1. Load the API key
-
-The key is not echoed and does not end up in shell history.
-
-```bash
-printf 'API key: '; read -rs KEY; echo
-```
-
-### 2. Console ID
-
-```bash
-curl -s -H "X-API-KEY: $KEY" https://api.ui.com/v1/hosts |
-  jq -r '.data[] | [.reportedState.name, .id] | @tsv'
-```
-
-Output: console name and Console ID. Copy the whole ID, including any part after a colon.
-
-### 3. Site ID
-
-Replace `<consoleId>` with the value from step 2.
-
-```bash
-CONSOLE='<consoleId>'
-curl -s -H "X-API-KEY: $KEY" \
-  "https://api.ui.com/v1/connector/consoles/$CONSOLE/proxy/network/integration/v1/sites?limit=200" |
-  jq -r '.data[] | [.name, .id] | @tsv'
-```
-
-Output: site name and Site ID (UUID).
-
-### 4. Clean up
-
-```bash
-unset KEY CONSOLE
-```
+- Console firmware 5.0.3 or later with the UniFi Network application
+- Site Manager API key from **unifi.ui.com > Settings > API Keys** (a local console API key does not work)
+- At least read access to the consoles. Ownership is not required.
 
 ## Installation
 
 1. **Data collection > Templates > Import**, select `unifi_network_sitemanager.yaml`.
-2. Create one host per console (and per site, if a console has several). No interface is required.
-3. Link the template and set the host macros:
+2. Create one host, e.g. `UniFi-SiteManager`. No interface is required.
+3. Link **only** `UniFi Site Manager Discovery`.
+4. Set `{$UNIFI.API.KEY}` on the host (*Secret text*).
+5. Run **Execute now** on `Site Manager inventory raw`.
 
-| Macro | Value |
-|---|---|
-| `{$UNIFI.API.BASE}` | `https://api.ui.com/v1/connector/consoles/<consoleId>` |
-| `{$UNIFI.API.KEY}` | Site Manager API key (*Secret text*) |
-| `{$UNIFI.SITE.ID}` | Site ID from step 3 |
+Console IDs and Site IDs are discovered automatically.
 
-4. Run **Execute now** on the raw items, then check **Monitoring > Latest data**.
-
-## Optional macros
+## Macros on the discovery host
 
 | Macro | Default | Description |
 |---|---|---|
-| `{$UNIFI.API.TIMEOUT}` | `20s` | HTTP item timeout |
-| `{$UNIFI.SCRIPT.TIMEOUT}` | `90s` | Script item timeout |
-| `{$UNIFI.POLL.INFO}` | `5m` | Application info |
-| `{$UNIFI.POLL.SITES}` | `30m` | Sites |
-| `{$UNIFI.POLL.DEVICES}` | `2m` | Devices and pending devices |
-| `{$UNIFI.POLL.CLIENTS}` | `2m` | Clients |
-| `{$UNIFI.POLL.WIFI}` | `10m` | WiFi broadcasts |
-| `{$UNIFI.POLL.DEVICE.STATS}` | `2m` | Per-device statistics |
-| `{$UNIFI.POLL.PORTS}` | `5m` | Switch ports |
-| `{$UNIFI.DATA.STALE}` | `10m` | No-data threshold (port data uses a fixed 15m) |
-| `{$UNIFI.CPU.HIGH}` | `90` | CPU trigger threshold, % |
-| `{$UNIFI.MEM.HIGH}` | `90` | Memory trigger threshold, % |
+| `{$UNIFI.API.KEY}` | none | Site Manager API key, required |
+| `{$UNIFI.CATEGORY.MAP}` | empty | Device categories, see below |
+| `{$UNIFI.CONSOLE.MATCHES}` | `.*` | Regex of console names to include |
+| `{$UNIFI.CONSOLE.NOT_MATCHES}` | `CHANGE_IF_NEEDED` | Regex of console names to exclude |
+| `{$UNIFI.POLL.DISCOVERY}` | `5m` | Discovery interval |
+| `{$UNIFI.SCRIPT.TIMEOUT}` | `90s` | Discovery script timeout |
+
+Polling intervals and thresholds of the console and device templates (`{$UNIFI.POLL.*}`, `{$UNIFI.CPU.HIGH}`, `{$UNIFI.MEM.HIGH}`, `{$UNIFI.DATA.STALE}`) have defaults in those templates.
+
+## Device categories (host groups)
+
+```
+{$UNIFI.CATEGORY.MAP} = Switch=SW;Access points=AP;Office=^OFF-
+```
+
+- Format: `Group name=regex on device name`, rules separated by `;`
+- Case-insensitive, first match wins, one category per device
+- `^` means start of name, `$` means end of name
+- No match: group `Uncategorized`
+- Do not use apostrophes in the macro
+- A category group must **not** already exist as a manually created group, otherwise Zabbix does not link discovered hosts to it
+
+Discovered hosts also carry the tags `console`, `type`, `model` and `category`.
 
 ## What is monitored
 
-- **Summary:** application version, device, client (WiFi/wired) and SSID counts, pending devices, AP, switch and Smart Power online/offline
-- **Devices (LLD):** online state, IP, firmware, CPU, memory, uptime, uplink RX/TX
-- **WiFi (LLD):** SSID enabled state and bands
-- **Switch ports (LLD):** link state, speed, PoE state
+- **Console:** online state, cloud state, application version, client (WiFi/wired), device and SSID counts, pending devices, SSID state and bands
+- **Device:** online state, IP, model, firmware, CPU, memory, uptime, uplink RX/TX
+- **Switch ports:** link state, speed, PoE state
 
-## Triggers
-
-- Info, device, client or port data not updated
-- Pending devices awaiting adoption
-- Device communication lost, high CPU, high memory
-- SSID disabled
-- Port down and port speed changed (**disabled by default**, enable per port)
+Port down and port speed triggers are **disabled by default**.
 
 ## Limitations of read access
 
-A read grant reaches only the official Integration API. The classic API returns `403`, so these are **not** available:
+A read grant reaches only the official Integration API, so these are **not** available:
 
 - clients per SSID
 - port RX/TX, errors, discards and PoE watts
-- custom port names (ports appear as `Port N`)
+- custom port names and uplink role
+
+If a console has several sites, devices are discovered from all of them, but the console summaries cover only the first site.
 
 ## Rate limit
 
-The Cloud Connector allows 100 requests per minute per console. Approximate load with default intervals:
-
-`requests/min = 2 + devices / 2 + (switches + 1) / 5`
-
-Increase the polling macros for large sites or if you receive HTTP `429`.
+The Cloud Connector allows 100 requests per minute per console. With default intervals each device costs about one request per minute, so a console handles roughly 95 devices. Increase the polling macros if you receive HTTP `429`.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
+| `403 forbidden: host not found` | Console or Device template linked manually, without a valid Console ID |
 | `401` | Wrong key type or invalid key |
-| `403` | No access to the console, or a private API path |
-| `404` with body `OK` | Console offline, or Network application not running |
-| `429` | Rate limit exceeded |
+| Console found, no devices | Console offline; check the `Discovery errors` item |
+| Device missing | A Zabbix host with the same visible name already exists |
+
+Lost hosts are never disabled immediately and are removed after 30 days.
 
 ## Security
 
-The API key reaches every console your account has access to, with your permissions. Store it only as a *Secret text* macro and never commit it to the repository.
+The API key reaches every console your account has access to. It is inherited by discovered hosts. Store it only as a *Secret text* macro and never commit it.
